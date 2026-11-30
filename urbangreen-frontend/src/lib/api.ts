@@ -494,9 +494,11 @@ export interface PlantSpecies {
   ph_max: number | null;
   water_every_days: number | null;
   care_notes: string | null;
+  photo: string | null;
+  photo_url: string | null;
 }
 
-export type PlantSpeciesInput = Omit<PlantSpecies, 'id'>;
+export type PlantSpeciesInput = Omit<PlantSpecies, 'id' | 'photo' | 'photo_url'>;
 
 export async function getPlantSpecies() {
   const response = await api.get('/plant-species');
@@ -515,6 +517,22 @@ export async function updatePlantSpecies(id: number, data: Partial<PlantSpeciesI
 
 export async function deletePlantSpecies(id: number) {
   const response = await api.delete(`/plant-species/${id}`);
+  return response.data;
+}
+
+export async function uploadPlantSpeciesPhoto(id: number, file: File) {
+  const form = new FormData();
+  form.append('photo', file);
+
+  const response = await api.post(`/plant-species/${id}/photo`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+
+  return response.data;
+}
+
+export async function deletePlantSpeciesPhoto(id: number) {
+  const response = await api.delete(`/plant-species/${id}/photo`);
   return response.data;
 }
 
