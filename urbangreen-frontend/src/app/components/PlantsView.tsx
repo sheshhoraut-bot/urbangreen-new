@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Plus, Pencil, Trash2, Sprout, BookOpen } from 'lucide-react';
+import { Plus, Pencil, Trash2, Sprout, BookOpen, Camera, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from './ui/dialog';
 import { Input } from './ui/input';
@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { PlantJournalPanel } from './PlantJournalPanel';
 import {
   getPlants, createPlant, updatePlant, deletePlant, getZones, getPlantSpecies, getZoneReadings,
+  uploadPlantPhoto, deletePlantPhoto,
   Plant, Zone, PlantSpecies, ZoneReading,
 } from '../../lib/api';
 
@@ -18,6 +19,10 @@ const statusColors: Record<string, string> = {
 };
 
 const CUSTOM = 'custom';
+const MAX_PHOTO_MB = 3;
+
+// photo_url comes from the API; read it loosely so the build works even before the Plant type is updated
+const photoOf = (plant: Plant | null): string | null => (plant as any)?.photo_url ?? null;
 
 type MetricKey = 'temperature' | 'humidity' | 'soil_moisture' | 'ph';
 
@@ -86,6 +91,9 @@ export function PlantsView({ currentUser }: PlantsViewProps) {
   const [zoneId, setZoneId] = useState<string>('');
   const [status, setStatus] = useState('healthy');
   const [saving, setSaving] = useState(false);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [removePhoto, setRemovePhoto] = useState(false);
 
   const loadData = async () => {
     try {
@@ -139,6 +147,9 @@ export function PlantsView({ currentUser }: PlantsViewProps) {
     setSpeciesChoice(CUSTOM);
     setZoneId(zones[0] ? String(zones[0].id) : '');
     setStatus('healthy');
+    setPhotoFile(null);
+    setPhotoPreview(null);
+    setRemovePhoto(false);
     setDialogOpen(true);
   };
 
@@ -150,7 +161,33 @@ export function PlantsView({ currentUser }: PlantsViewProps) {
     setSpeciesChoice(match ? String(match.id) : CUSTOM);
     setZoneId(String(plant.zone_id));
     setStatus(plant.status);
+    setPhotoFile(null);
+    setPhotoPreview(photoOf(plant));
+    setRemovePhoto(false);
     setDialogOpen(true);
+  };
+
+  const handlePhotoPick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please choose an image file');
+      return;
+    }
+    if (file.size > MAX_PHOTO_MB * 1024 * 1024) {
+      toast.error(`Photo must be ${MAX_PHOTO_MB}MB or smaller`);
+      return;
+    }
+    setPhotoFile(file);
+    setPhotoPreview(URL.createObjectURL(file));
+    setRemovePhoto(false);
+  };
+
+  const handlePhotoClear = () => {
+    setPhotoFile(null);
+    setPhotoPreview(null);
+    setRemovePhoto(true);
   };
 
   const handleSpeciesChoice = (value: string) => {
@@ -172,13 +209,34 @@ export function PlantsView({ currentUser }: PlantsViewProps) {
     }
     setSaving(true);
     try {
+      let saved: Plant;
       if (editingPlant) {
         const res = await updatePlant(editingPlant.id, { name, species, zone_id: Number(zoneId), status });
-        setPlants(plants.map((p) => (p.id === editingPlant.id ? res.data : p)));
-        toast.success('Plant updated');
+        saved = res.data;
       } else {
         const res = await createPlant({ name, species, zone_id: Number(zoneId), status });
-        setPlants([...plants, res.data]);
+        saved = res.data;
+      }
+
+      // Photo is a separate request so the existing create/update calls stay untouched
+      try {
+        if (photoFile) {
+          const photoRes = await uploadPlantPhoto(saved.id, photoFile);
+          saved = photoRes.data;
+        } else if (removePhoto && editingPlant && photoOf(editingPlant)) {
+          const photoRes = await deletePlantPhoto(saved.id);
+          saved = photoRes.data;
+        }
+      } catch (err) {
+        console.error('Failed to save plant photo', err);
+        toast.error('Plant saved, but the photo could not be uploaded');
+      }
+
+      if (editingPlant) {
+        setPlants((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+        toast.success('Plant updated');
+      } else {
+        setPlants((prev) => [...prev, saved]);
         toast.success('Plant created');
       }
       setDialogOpen(false);
@@ -303,9 +361,17 @@ export function PlantsView({ currentUser }: PlantsViewProps) {
           {plants.map((plant) => (
             <div key={plant.id} className="bg-card rounded-2xl p-5 sm:p-6 border border-border">
               <div className="flex items-start justify-between mb-3">
-                <div className="w-10 h-10 bg-[#22C55E]/20 rounded-lg flex items-center justify-center">
-                  <Sprout className="w-5 h-5 text-[#22C55E]" />
-                </div>
+                {photoOf(plant) ? (
+                  <img
+                    src={photoOf(plant) as string}
+                    alt={plant.name}
+                    className="w-14 h-14 rounded-xl object-cover border border-border"
+                  />
+                ) : (
+                  <div className="w-14 h-14 bg-[#22C55E]/20 rounded-xl flex items-center justify-center">
+                    <Sprout className="w-6 h-6 text-[#22C55E]" />
+                  </div>
+                )}
                 <div className="flex gap-2">
                   <button onClick={() => openEditDialog(plant)} aria-label="Edit plant" className="p-2 hover:bg-muted rounded-lg transition-colors">
                     <Pencil className="w-4 h-4 text-muted-foreground" />
@@ -354,7 +420,37 @@ export function PlantsView({ currentUser }: PlantsViewProps) {
           <DialogHeader>
             <DialogTitle className="text-foreground">{editingPlant ? 'Edit Plant' : 'Add Plant'}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-2">
+          <div className="space-y-4 py-2 max-h-[70vh] overflow-y-auto pr-1">
+            <div>
+              <Label className="text-muted-foreground mb-2 block">Photo (optional)</Label>
+              <div className="flex items-center gap-4">
+                {photoPreview ? (
+                  <img src={photoPreview} alt="Plant preview" className="w-20 h-20 rounded-xl object-cover border border-border" />
+                ) : (
+                  <div className="w-20 h-20 rounded-xl bg-[#22C55E]/10 border border-dashed border-border flex items-center justify-center">
+                    <Sprout className="w-7 h-7 text-[#22C55E]" />
+                  </div>
+                )}
+                <div className="flex flex-col gap-2">
+                  <label className="flex items-center gap-2 px-3 py-2 text-sm bg-muted text-foreground rounded-lg hover:bg-muted/70 transition-colors cursor-pointer">
+                    <Camera className="w-4 h-4" />
+                    {photoPreview ? 'Change photo' : 'Add photo'}
+                    <input type="file" accept="image/*" onChange={handlePhotoPick} className="hidden" />
+                  </label>
+                  {photoPreview && (
+                    <button
+                      type="button"
+                      onClick={handlePhotoClear}
+                      className="flex items-center gap-2 px-3 py-2 text-sm text-[#EF4444] hover:bg-muted rounded-lg transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="text-muted-foreground text-xs mt-2">JPG or PNG, up to {MAX_PHOTO_MB}MB.</p>
+            </div>
             <div>
               <Label htmlFor="plant-name" className="text-muted-foreground mb-2 block">Plant Name</Label>
               <Input
