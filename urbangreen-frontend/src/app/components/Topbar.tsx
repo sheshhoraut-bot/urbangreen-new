@@ -45,7 +45,7 @@ export function Topbar({ title, onLogout, currentUser, onNavigate }: TopbarProps
   }, []);
 
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
+    function handleClickOutside(event: MouseEvent | TouchEvent) {
       if (notificationRef.current && !notificationRef.current.contains(event.target as Node)) {
         setShowNotifications(false);
       }
@@ -55,7 +55,11 @@ export function Topbar({ title, onLogout, currentUser, onNavigate }: TopbarProps
     }
 
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
   }, []);
 
   const pageForAlert = (alert: AppAlert) => {
@@ -95,17 +99,19 @@ export function Topbar({ title, onLogout, currentUser, onNavigate }: TopbarProps
   const recentAlerts = alerts.slice(0, 6);
 
   return (
-    <div className="h-[70px] bg-card border-b border-border flex items-center justify-between px-8">
-      <h1 className="text-foreground">{title}</h1>
+    // `relative` here lets the notification panel anchor to the whole bar on phones
+    <div className="relative h-[70px] bg-card border-b border-border flex items-center justify-between gap-2 px-4 sm:px-8">
+      <h1 className="text-foreground truncate min-w-0">{title}</h1>
 
-      <div className="flex items-center gap-4">
-        {/* Notifications */}
-        <div className="relative" ref={notificationRef}>
+      <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+        {/* Notifications: only `sm:relative`, so on phones the panel anchors to the bar */}
+        <div className="sm:relative" ref={notificationRef}>
           <button
             onClick={() => {
               setShowNotifications(!showNotifications);
               if (!showNotifications) loadAlerts();
             }}
+            aria-label="Notifications"
             className="relative p-2 hover:bg-muted rounded-lg transition-colors"
           >
             <Bell className="w-5 h-5 text-muted-foreground" />
@@ -117,16 +123,16 @@ export function Topbar({ title, onLogout, currentUser, onNavigate }: TopbarProps
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 bg-card border border-border rounded-lg shadow-lg z-50">
-              <div className="p-4 border-b border-border flex items-center justify-between">
+            <div className="absolute left-3 right-3 top-full mt-2 sm:left-auto sm:right-0 sm:w-96 bg-card border border-border rounded-lg shadow-lg z-50 overflow-hidden">
+              <div className="p-4 border-b border-border flex items-center justify-between gap-3">
                 <h3 className="text-foreground">Notifications</h3>
                 {unreadCount > 0 && (
-                  <button onClick={handleMarkAll} className="text-[#22C55E] text-xs hover:text-[#16A34A]">
+                  <button onClick={handleMarkAll} className="text-[#22C55E] text-xs hover:text-[#16A34A] shrink-0">
                     Mark all as read
                   </button>
                 )}
               </div>
-              <div className="max-h-96 overflow-y-auto">
+              <div className="max-h-[60vh] sm:max-h-96 overflow-y-auto">
                 {recentAlerts.length === 0 ? (
                   <p className="p-4 text-muted-foreground text-sm">No notifications yet.</p>
                 ) : (
@@ -134,11 +140,11 @@ export function Topbar({ title, onLogout, currentUser, onNavigate }: TopbarProps
                     <div
                       key={alert.id}
                       onClick={() => handleAlertClick(alert)}
-                      className={`p-4 border-b border-border hover:bg-muted cursor-pointer ${
+                      className={`p-3 sm:p-4 border-b border-border hover:bg-muted cursor-pointer ${
                         !alert.is_read ? 'bg-[#22C55E]/5' : ''
                       }`}
                     >
-                      <p className="text-foreground text-sm">{alert.message}</p>
+                      <p className="text-foreground text-sm break-words">{alert.message}</p>
                       <p className="text-muted-foreground text-xs mt-1">{timeAgo(alert.created_at)}</p>
                     </div>
                   ))
@@ -160,20 +166,26 @@ export function Topbar({ title, onLogout, currentUser, onNavigate }: TopbarProps
         <div className="relative" ref={userMenuRef}>
           <button
             onClick={() => setShowUserMenu(!showUserMenu)}
-            className="flex items-center gap-3 pl-4 border-l border-border hover:bg-muted rounded-lg p-2 transition-colors"
+            aria-label="User menu"
+            className="flex items-center gap-3 sm:pl-4 sm:border-l border-border hover:bg-muted rounded-lg p-2 transition-colors"
           >
-            <div className="w-9 h-9 bg-[#22C55E] rounded-full flex items-center justify-center">
+            <div className="w-9 h-9 shrink-0 bg-[#22C55E] rounded-full flex items-center justify-center">
               <User className="w-5 h-5 text-white" />
             </div>
-            <div className="text-left">
+            {/* Name/role hidden on small phones to save space */}
+            <div className="text-left hidden sm:block">
               <div className="text-foreground">{currentUser?.name || 'User'}</div>
               <div className="text-xs text-muted-foreground capitalize">{currentUser?.role || ''}</div>
             </div>
           </button>
 
           {showUserMenu && (
-            <div className="absolute right-0 mt-2 w-56 bg-card border border-border rounded-lg shadow-lg z-50">
+            <div className="absolute right-0 mt-2 w-56 max-w-[calc(100vw-1.5rem)] bg-card border border-border rounded-lg shadow-lg z-50">
               <div className="p-2">
+                <div className="sm:hidden px-4 py-2">
+                  <div className="text-foreground">{currentUser?.name || 'User'}</div>
+                  <div className="text-xs text-muted-foreground capitalize">{currentUser?.role || ''}</div>
+                </div>
                 <button
                   onClick={() => { onNavigate?.('settings'); setShowUserMenu(false); }}
                   className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted rounded-lg transition-colors text-foreground"
