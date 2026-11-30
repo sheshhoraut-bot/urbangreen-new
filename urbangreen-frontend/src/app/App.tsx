@@ -1,10 +1,18 @@
+
 import { useState, useEffect } from 'react';
 import { Toaster, toast } from 'sonner';
 import { LoginPage } from './components/LoginPage';
 import { RegisterPage } from './components/RegisterPage';
 import { RecoverAdminPage } from './components/RecoverAdminPage';
 import { Dashboard } from './components/Dashboard';
-import { loginRequest, registerRequest, logoutRequest, meRequest, updateUserPassword, ApiUser } from '../lib/api';
+import {
+  loginRequest,
+  registerRequest,
+  logoutRequest,
+  meRequest,
+  updateUserPassword,
+  ApiUser,
+} from '../lib/api';
 
 const TOKEN_KEY = 'urbangreen_token';
 
@@ -15,9 +23,9 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<ApiUser | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
 
-  // On app load, check if a saved token is still valid
   useEffect(() => {
     const token = sessionStorage.getItem(TOKEN_KEY);
+
     if (!token) {
       setCheckingSession(false);
       return;
@@ -47,7 +55,12 @@ export default function App() {
     }
   };
 
-const handleRegister = async (email: string, password: string, name: string, role: string) => {
+  const handleRegister = async (
+    email: string,
+    password: string,
+    name: string,
+    role: string
+  ) => {
     try {
       const res = await registerRequest(name, email, password, password, role);
       sessionStorage.setItem(TOKEN_KEY, res.data.token);
@@ -65,19 +78,30 @@ const handleRegister = async (email: string, password: string, name: string, rol
     try {
       await logoutRequest();
     } catch {
-      // even if the request fails, log out locally
+      // Log out locally even if the request fails.
     }
+
     sessionStorage.removeItem(TOKEN_KEY);
     setIsLoggedIn(false);
     setCurrentUser(null);
   };
 
-  const handleForgotPassword = (_email: string, _newPassword: string): boolean => {
+  const handleUserUpdated = (updatedUser: ApiUser) => {
+    setCurrentUser(updatedUser);
+  };
+
+  const handleForgotPassword = (
+    _email: string,
+    _newPassword: string
+  ): boolean => {
     toast.error('Password reset via email is not yet available.');
     return false;
   };
 
-  const handleUpdatePassword = async (currentPassword: string, newPassword: string): Promise<boolean> => {
+  const handleUpdatePassword = async (
+    currentPassword: string,
+    newPassword: string
+  ): Promise<boolean> => {
     try {
       await updateUserPassword(currentPassword, newPassword);
       toast.success('Password changed successfully');
@@ -100,14 +124,23 @@ const handleRegister = async (email: string, password: string, name: string, rol
   return (
     <>
       <Toaster position="top-right" richColors />
-   <div className="min-h-screen w-full">
+
+      <div className="min-h-screen w-full">
         {!isLoggedIn ? (
           showRecovery ? (
-            <RecoverAdminPage onBackToLogin={() => { setShowRecovery(false); window.location.hash = ''; }} />
+            <RecoverAdminPage
+              onBackToLogin={() => {
+                setShowRecovery(false);
+                window.location.hash = '';
+              }}
+            />
           ) : showRegister ? (
-            <RegisterPage onRegister={handleRegister} onSwitchToLogin={() => setShowRegister(false)} />
+            <RegisterPage
+              onRegister={handleRegister}
+              onSwitchToLogin={() => setShowRegister(false)}
+            />
           ) : (
-                       <LoginPage
+            <LoginPage
               onLogin={handleLogin}
               onSwitchToRegister={() => setShowRegister(true)}
               onForgotPassword={handleForgotPassword}
@@ -119,6 +152,7 @@ const handleRegister = async (email: string, password: string, name: string, rol
             onLogout={handleLogout}
             currentUser={currentUser}
             onUpdatePassword={handleUpdatePassword}
+            onUserUpdated={handleUserUpdated}
           />
         )}
       </div>

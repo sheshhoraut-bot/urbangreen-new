@@ -1,3 +1,4 @@
+
 import axios from 'axios';
 
 const BASE_URL = 'https://api.urbangreen.site';
@@ -32,6 +33,7 @@ export interface ApiUser {
   role: string;
   phone: string | null;
   status: string;
+  profile_picture: string | null;
 }
 
 export async function loginRequest(email: string, password: string) {
@@ -45,6 +47,7 @@ export async function registerRequest(name: string, email: string, password: str
   const response = await api.post('/register', { name, email, password, password_confirmation, role });
   return response.data;
 }
+
 export async function logoutRequest() {
   const response = await api.post('/logout');
   return response.data;
@@ -246,6 +249,7 @@ export async function generateReport(type: string, name?: string) {
 export function getReportDownloadUrl(reportLogId: number) {
   return `https://api.urbangreen.site/api/reports/${reportLogId}/download`;
 }
+
 export interface AppUser {
   id: number;
   name: string;
@@ -253,6 +257,7 @@ export interface AppUser {
   role: string;
   phone: string | null;
   status: string;
+  profile_picture: string | null;
 }
 
 export async function listUsers() {
@@ -299,6 +304,34 @@ export interface UserPreferences {
 
 export async function updateProfile(name: string, email: string, phone?: string) {
   const response = await api.put('/user/profile', { name, email, phone });
+  return response.data;
+}
+
+export async function uploadProfilePhoto(file: File) {
+  const form = new FormData();
+  form.append('photo', file);
+  form.append('_method', 'PUT');
+
+  const response = await api.post('/user/profile', form, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+
+  return response.data;
+}
+
+export async function removeProfilePhoto() {
+  const form = new FormData();
+  form.append('_method', 'PUT');
+  form.append('remove_photo', '1');
+
+  const response = await api.post('/user/profile', form, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+
   return response.data;
 }
 
@@ -354,7 +387,6 @@ export async function getDeviceActivityById(deviceId: number) {
   const response = await api.get(`/devices/activity?device_id=${deviceId}`);
   return response.data;
 }
-
 
 export interface CareTask {
   id: number;
@@ -639,7 +671,6 @@ export async function resetPasswordRequest(token: string, email: string, passwor
   const response = await api.post('/reset-password', { token, email, password, password_confirmation });
   return response.data;
 }
-
 
 export async function downloadReportFile(reportLogId: number) {
   const response = await api.get(`/reports/${reportLogId}/download`, { responseType: 'blob' });
