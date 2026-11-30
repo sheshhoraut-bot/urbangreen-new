@@ -14,6 +14,7 @@ class Plant extends Model
     protected $fillable = [
         'name', 'species', 'zone_id', 'status',
         'moisture', 'planted_date', 'last_watered_at',
+        'photo',
     ];
 
     protected $casts = [

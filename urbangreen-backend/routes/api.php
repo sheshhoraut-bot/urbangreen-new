@@ -72,6 +72,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/plants/{plant}', [PlantController::class, 'update']);
     Route::delete('/plants/{plant}', [PlantController::class, 'destroy']);
     Route::post('/plants/{id}/restore', [PlantController::class, 'restore']);
+    Route::post('/plants/{plant}/photo', [PlantController::class, 'uploadPhoto']);
+    Route::delete('/plants/{plant}/photo', [PlantController::class, 'deletePhoto']);
 
     // Reports - anyone can generate a fresh report (but not download it)
     Route::post('/reports/generate', [ReportController::class, 'generate']);

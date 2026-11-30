@@ -9,6 +9,7 @@ use App\Http\Resources\PlantResource;
 use App\Models\Plant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class PlantController extends Controller
 {
@@ -92,8 +93,47 @@ class PlantController extends Controller
         ]);
     }
 
+    public function uploadPhoto(Request $request, Plant $plant): JsonResponse
+    {
+        $request->validate([
+            'photo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
+        ]);
+
+        // Replace the old photo so unused files don't pile up
+        if ($plant->photo) {
+            Storage::disk('public')->delete($plant->photo);
+        }
+
+        $plant->photo = $request->file('photo')->store('plants', 'public');
+        $plant->save();
+        $plant->load('zone');
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Plant photo uploaded successfully',
+            'data' => new PlantResource($plant),
+        ]);
+    }
+
+    public function deletePhoto(Plant $plant): JsonResponse
+    {
+        if ($plant->photo) {
+            Storage::disk('public')->delete($plant->photo);
+            $plant->photo = null;
+            $plant->save();
+        }
+        $plant->load('zone');
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Plant photo removed successfully',
+            'data' => new PlantResource($plant),
+        ]);
+    }
+
     public function destroy(Plant $plant): JsonResponse
     {
+        // Soft delete: the photo file is kept so restore() still has its image
         $plant->delete();
 
         return response()->json([
