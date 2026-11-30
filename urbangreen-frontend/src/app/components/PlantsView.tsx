@@ -7,8 +7,8 @@ import { Label } from './ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { PlantJournalPanel } from './PlantJournalPanel';
 import {
-  getPlants, createPlant, updatePlant, deletePlant, getZones, getPlantSpecies,
-  Plant, Zone, PlantSpecies,
+  getPlants, createPlant, updatePlant, deletePlant, getZones, getPlantSpecies, getZoneReadings,
+  Plant, Zone, PlantSpecies, ZoneReading,
 } from '../../lib/api';
 
 const statusColors: Record<string, string> = {
@@ -19,6 +19,54 @@ const statusColors: Record<string, string> = {
 
 const CUSTOM = 'custom';
 
+type MetricKey = 'temperature' | 'humidity' | 'soil_moisture' | 'ph';
+
+type Metric = {
+  key: MetricKey;
+  label: string;
+  unit: string;
+  minKey: keyof PlantSpecies;
+  maxKey: keyof PlantSpecies;
+};
+
+type Range = { lo: number | null; hi: number | null };
+
+const metrics: Metric[] = [
+  { key: 'temperature', label: 'Temperature', unit: '\u00B0C', minKey: 'temp_min', maxKey: 'temp_max' },
+  { key: 'humidity', label: 'Humidity', unit: '%', minKey: 'humidity_min', maxKey: 'humidity_max' },
+  { key: 'soil_moisture', label: 'Soil moisture', unit: '%', minKey: 'soil_moisture_min', maxKey: 'soil_moisture_max' },
+  { key: 'ph', label: 'pH', unit: '', minKey: 'ph_min', maxKey: 'ph_max' },
+];
+
+function rangeFor(species: PlantSpecies, m: Metric): Range | null {
+  const lo = species[m.minKey] as number | null;
+  const hi = species[m.maxKey] as number | null;
+  if (lo === null && hi === null) return null;
+  return { lo, hi };
+}
+
+function statusFor(value: number, range: Range): 'low' | 'ok' | 'high' {
+  if (range.lo !== null && value < range.lo) return 'low';
+  if (range.hi !== null && value > range.hi) return 'high';
+  return 'ok';
+}
+
+function rangeText(range: Range, unit: string) {
+  if (range.lo !== null && range.hi !== null) return `${range.lo}\u2013${range.hi}${unit}`;
+  if (range.lo !== null) return `${range.lo}${unit}+`;
+  return `up to ${range.hi}${unit}`;
+}
+
+function StatusBadge({ status }: { status: 'low' | 'ok' | 'high' }) {
+  if (status === 'ok') {
+    return <span className="shrink-0 px-2 py-0.5 rounded-full text-xs text-[#22C55E] bg-[#22C55E]/10">In range</span>;
+  }
+  if (status === 'low') {
+    return <span className="shrink-0 px-2 py-0.5 rounded-full text-xs text-[#38BDF8] bg-[#38BDF8]/10">Too low</span>;
+  }
+  return <span className="shrink-0 px-2 py-0.5 rounded-full text-xs text-[#EF4444] bg-[#EF4444]/10">Too high</span>;
+}
+
 interface PlantsViewProps {
   currentUser?: { id?: number; role: string } | null;
 }
@@ -27,6 +75,7 @@ export function PlantsView({ currentUser }: PlantsViewProps) {
   const [plants, setPlants] = useState<Plant[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
   const [speciesList, setSpeciesList] = useState<PlantSpecies[]>([]);
+  const [readings, setReadings] = useState<ZoneReading[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingPlant, setEditingPlant] = useState<Plant | null>(null);
@@ -56,6 +105,14 @@ export function PlantsView({ currentUser }: PlantsViewProps) {
     } catch (err) {
       console.error('Failed to load plant library', err);
     }
+
+    try {
+      // All zones, last 30 days, newest first
+      const readingsRes = await getZoneReadings(undefined, 30);
+      setReadings(readingsRes.data);
+    } catch (err) {
+      console.error('Failed to load readings', err);
+    }
   };
 
   useEffect(() => {
@@ -66,6 +123,14 @@ export function PlantsView({ currentUser }: PlantsViewProps) {
     if (!value) return undefined;
     return speciesList.find((s) => s.name.toLowerCase() === value.trim().toLowerCase());
   };
+
+  // Newest reading in this zone that actually has a value for the metric
+  const latestValue = (zoneIdValue: number, key: MetricKey): number | null => {
+    const found = readings.find((r) => r.zone_id === zoneIdValue && r[key] !== null);
+    return found ? (found[key] as number) : null;
+  };
+
+  const hasZoneReadings = (zoneIdValue: number) => readings.some((r) => r.zone_id === zoneIdValue);
 
   const openAddDialog = () => {
     setEditingPlant(null);
@@ -150,17 +215,70 @@ export function PlantsView({ currentUser }: PlantsViewProps) {
     return parts.length > 0 ? `Ideal: ${parts.join(' \u00B7 ')}` : null;
   };
 
+  // Conditions block: latest zone readings vs this plant's library ranges
+  const renderConditions = (plant: Plant) => {
+    const match = findSpecies(plant.species);
+
+    if (!match) {
+      return (
+        <p className="text-muted-foreground text-xs pt-3 mt-3 border-t border-border">
+          No ideal range set. Pick a species from the Plant Library (Edit) to see if conditions are too low or too high.
+        </p>
+      );
+    }
+
+    if (!hasZoneReadings(plant.zone_id)) {
+      return (
+        <p className="text-muted-foreground text-xs pt-3 mt-3 border-t border-border">
+          No readings logged for this zone in the last 30 days.
+        </p>
+      );
+    }
+
+    const rows = metrics
+      .map((m) => {
+        const range = rangeFor(match, m);
+        const value = latestValue(plant.zone_id, m.key);
+        if (!range || value === null) return null;
+        return { m, range, value, st: statusFor(value, range) };
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+
+    if (rows.length === 0) {
+      return (
+        <p className="text-muted-foreground text-xs pt-3 mt-3 border-t border-border">
+          No matching readings or ideal ranges to compare yet.
+        </p>
+      );
+    }
+
+    return (
+      <div className="space-y-2 pt-3 mt-3 border-t border-border">
+        <p className="text-muted-foreground text-xs">Current conditions in this zone</p>
+        {rows.map(({ m, range, value, st }) => (
+          <div key={m.key} className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-muted-foreground min-w-0">
+              <span className="text-foreground">{m.label} {value}{m.unit}</span>
+              {' '}(ideal {rangeText(range, m.unit)})
+            </span>
+            <StatusBadge status={st} />
+          </div>
+        ))}
+      </div>
+    );
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-foreground mb-2">Plants</h2>
-          <p className="text-muted-foreground">Manage your plants across all zones</p>
+          <h2 className="text-foreground mb-1 sm:mb-2">Plants</h2>
+          <p className="text-muted-foreground text-sm sm:text-base">Manage your plants across all zones</p>
         </div>
         <button
           onClick={openAddDialog}
           disabled={zones.length === 0}
-          className="flex items-center gap-2 px-4 py-2 bg-[#22C55E] text-white rounded-lg hover:bg-[#16A34A] transition-colors disabled:opacity-50"
+          className="flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 bg-[#22C55E] text-white rounded-lg hover:bg-[#16A34A] transition-colors disabled:opacity-50 w-full sm:w-auto"
         >
           <Plus className="w-4 h-4" />
           Add Plant
@@ -181,30 +299,33 @@ export function PlantsView({ currentUser }: PlantsViewProps) {
           <p className="text-muted-foreground">No plants yet. Add your first plant to get started.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
           {plants.map((plant) => (
-            <div key={plant.id} className="bg-card rounded-2xl p-6 border border-border">
+            <div key={plant.id} className="bg-card rounded-2xl p-5 sm:p-6 border border-border">
               <div className="flex items-start justify-between mb-3">
                 <div className="w-10 h-10 bg-[#22C55E]/20 rounded-lg flex items-center justify-center">
                   <Sprout className="w-5 h-5 text-[#22C55E]" />
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={() => openEditDialog(plant)} className="p-2 hover:bg-muted rounded-lg transition-colors">
+                  <button onClick={() => openEditDialog(plant)} aria-label="Edit plant" className="p-2 hover:bg-muted rounded-lg transition-colors">
                     <Pencil className="w-4 h-4 text-muted-foreground" />
                   </button>
-                  <button onClick={() => handleDelete(plant)} className="p-2 hover:bg-muted rounded-lg transition-colors">
+                  <button onClick={() => handleDelete(plant)} aria-label="Delete plant" className="p-2 hover:bg-muted rounded-lg transition-colors">
                     <Trash2 className="w-4 h-4 text-[#EF4444]" />
                   </button>
                 </div>
               </div>
-              <h3 className="text-foreground mb-1">{plant.name}</h3>
+              <h3 className="text-foreground mb-1 break-words">{plant.name}</h3>
               <p className="text-muted-foreground text-sm mb-1">
                 {plant.species || 'Unknown species'} {'\u00B7'} {plant.zone?.name || '\u2014'}
               </p>
               {idealLine(plant) && (
-                <p className="text-muted-foreground text-xs mb-3">{idealLine(plant)}</p>
+                <p className="text-muted-foreground text-xs mb-1">{idealLine(plant)}</p>
               )}
-              <div className={`flex items-center justify-between ${idealLine(plant) ? '' : 'mt-3'}`}>
+
+              {renderConditions(plant)}
+
+              <div className="flex items-center justify-between mt-4">
                 <span className={`inline-block px-3 py-1 rounded-full text-xs ${statusColors[plant.status] || ''}`}>
                   {plant.status}
                 </span>
