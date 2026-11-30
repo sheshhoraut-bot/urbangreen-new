@@ -75,6 +75,7 @@ export interface Plant {
   moisture: string | null;
   planted_date: string | null;
   last_watered_at: string | null;
+  photo_url?: string | null;
 }
 
 export interface Sensor {
@@ -167,6 +168,20 @@ export async function updatePlant(id: number, data: { name?: string; species?: s
 
 export async function deletePlant(id: number) {
   const response = await api.delete(`/plants/${id}`);
+  return response.data;
+}
+
+export async function uploadPlantPhoto(id: number, file: File) {
+  const form = new FormData();
+  form.append('photo', file);
+  const response = await api.post(`/plants/${id}/photo`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return response.data;
+}
+
+export async function deletePlantPhoto(id: number) {
+  const response = await api.delete(`/plants/${id}/photo`);
   return response.data;
 }
 
