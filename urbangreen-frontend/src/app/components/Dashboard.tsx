@@ -104,7 +104,8 @@ export function Dashboard({ onLogout, currentUser, onUpdatePassword }: Dashboard
   };
 
   return (
-    <div className="flex h-dvh bg-background">
+    // h-svh = stable height (doesn't change when Chrome's address bar hides/shows)
+    <div className="fixed inset-0 flex overflow-hidden bg-background">
       {/* Dark overlay behind the drawer (phones only) */}
       {sidebarOpen && (
         <div
@@ -136,7 +137,7 @@ export function Dashboard({ onLogout, currentUser, onUpdatePassword }: Dashboard
         </div>
 
         <Topbar title={getPageTitle()} onLogout={onLogout} currentUser={currentUser} onNavigate={setActiveMenuItem} />
-        <main className="flex-1 overflow-auto p-4 md:p-8">
+        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 md:p-8">
           {activeMenuItem === 'dashboard' && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-6 md:mb-8">
